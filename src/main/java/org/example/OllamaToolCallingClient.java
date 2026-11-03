@@ -1,5 +1,7 @@
     package org.example;
 
+    import java.net.http.HttpTimeoutException;
+    import java.time.Duration;
     import java.util.ArrayList;
     import java.util.List;
     import java.util.Map;
@@ -202,6 +204,7 @@
 
                     int maxModelCalls = 5;
                     boolean answered = false;
+                    boolean modelCallTimedOut = false;
 
                     for (int step = 1; step <= maxModelCalls; step++) {
 
@@ -224,14 +227,25 @@
 
                         HttpRequest request = HttpRequest.newBuilder()
                                 .uri(URI.create("http://localhost:11434/api/chat"))
+                                .timeout(Duration.ofSeconds(60))
                                 .header("Content-Type", "application/json")
                                 .POST(HttpRequest.BodyPublishers.ofString(requestBody))
                                 .build();
 
-                        HttpResponse<String> response = client.send(
-                                request,
-                                HttpResponse.BodyHandlers.ofString()
-                        );
+                        HttpResponse<String> response;
+
+                        try {
+                            response = client.send(
+                                    request,
+                                    HttpResponse.BodyHandlers.ofString()
+                            );
+                        } catch (HttpTimeoutException e) {
+                            System.out.println(
+                                    "The model request timed out. This investigation could not be completed."
+                            );
+                            modelCallTimedOut = true;
+                            break;
+                        }
 
                         System.out.println("HTTP status: " + response.statusCode());
                         System.out.println("Response JSON: " + response.body());
@@ -331,7 +345,7 @@
                         } // End tool-execution loop.
                     } // End bounded agent loop.
 
-                    if (!answered) {
+                    if (!answered && !modelCallTimedOut) {
                         System.out.println(
                                 "Agent stopped after " + maxModelCalls
                                         + " model calls without a final answer."
