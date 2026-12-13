@@ -23,6 +23,16 @@
     import tools.jackson.databind.ObjectMapper;
     import tools.jackson.databind.JsonNode;
 
+    /**
+     * Demonstrates an agent harness around a model served by Ollama.
+     * Maintains conversation context, validates and executes tool requests,
+     * and sends tool results back through a bounded agent loop.
+
+     * Limits model requests with a timeout and protects order-status lookups
+     * with a timeout and one retry for temporary service failures.
+
+     * The model proposes actions; the harness controls their execution.
+     */
     public class OllamaToolCallingClient {
 
         private final static boolean simulateOrderServiceFailure = false;
