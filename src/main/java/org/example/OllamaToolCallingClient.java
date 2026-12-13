@@ -20,6 +20,7 @@
         private final static boolean simulateOrderServiceFailure = false;
 
         private static String getOrderStatus(String orderId) {
+
             if (simulateOrderServiceFailure) {
                 throw new IllegalStateException("Order service is unavailable");
             }
@@ -29,6 +30,26 @@
                 case "789" -> "PROCESSING";
                 default -> "NOT_FOUND";
             };
+        }
+
+        private static Map<String, Object> orderStatusTool() {
+            return Map.of(
+                    "type", "function",
+                    "function", Map.of(
+                            "name", "getOrderStatus",
+                            "description", "Look up the current status of an order.",
+                            "parameters", Map.of(
+                                    "type", "object",
+                                    "properties", Map.of(
+                                            "orderId", Map.of(
+                                                    "type", "string",
+                                                    "description", "The order ID to look up."
+                                            )
+                                    ),
+                                    "required", List.of("orderId")
+                            )
+                    )
+            );
         }
 
         private static Map<String, Object> getShippingDetails(String orderId) {
@@ -63,26 +84,6 @@
                             Use this for tracking or carrier questions.
                             For order status alone, use getOrderStatus.
                             """,
-                            "parameters", Map.of(
-                                    "type", "object",
-                                    "properties", Map.of(
-                                            "orderId", Map.of(
-                                                    "type", "string",
-                                                    "description", "The order ID to look up."
-                                            )
-                                    ),
-                                    "required", List.of("orderId")
-                            )
-                    )
-            );
-        }
-
-        private static Map<String, Object> orderStatusTool() {
-            return Map.of(
-                    "type", "function",
-                    "function", Map.of(
-                            "name", "getOrderStatus",
-                            "description", "Look up the current status of an order.",
                             "parameters", Map.of(
                                     "type", "object",
                                     "properties", Map.of(
@@ -217,6 +218,12 @@
                                 "tools", List.of(orderStatusTool(), shippingDetailsTool(), ordersTool()),
                                 "stream", false,
                                 "think", false,
+                                // Temperature controls randomness; it is not a probability or limited to 0–1.
+                                // 0: choose the highest-scoring next token.
+                                // 0.2: low randomness;
+                                // 1: original probabilities;
+                                // 1.5–2: more randomness.
+                                // We use 0 to make tool calls more consistent, but mistakes are still possible.
                                 "options", Map.of("temperature", 0)
                         );
 
