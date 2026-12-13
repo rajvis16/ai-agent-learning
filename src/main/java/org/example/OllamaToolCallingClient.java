@@ -6,6 +6,13 @@
     import java.util.List;
     import java.util.Map;
 
+    import java.util.concurrent.ExecutorService;
+    import java.util.concurrent.Executors;
+    import java.util.concurrent.Future;
+    import java.util.concurrent.TimeUnit;
+    import java.util.concurrent.TimeoutException;
+    import java.util.concurrent.ExecutionException;
+
     import java.net.URI;
     import java.net.http.HttpClient;
     import java.net.http.HttpRequest;
@@ -18,11 +25,16 @@
     public class OllamaToolCallingClient {
 
         private final static boolean simulateOrderServiceFailure = false;
+        private static final boolean simulateSlowOrderService = false;
 
-        private static String getOrderStatus(String orderId) {
+        private static String getOrderStatus(String orderId) throws InterruptedException {
 
             if (simulateOrderServiceFailure) {
                 throw new IllegalStateException("Order service is unavailable");
+            }
+
+            if (simulateSlowOrderService) {
+                Thread.sleep(5_000); // Simulate a slow backend.
             }
 
             return switch (orderId) {
@@ -143,13 +155,13 @@
                     "role", "system",
                     "content", """
                 Use the order lookup tool for order-status questions.
-                            If a customer ID is provided and their order IDs are not known,
-                            use getOrders to retrieve them first.
-                            Customer IDs and order IDs are different identifiers.
-                            Use the returned order IDs for subsequent status or shipping lookups.
-                            If neither an order ID nor a customer ID is available, ask for clarification.
-                            If multiple orders are returned and the user means only one,
-                            ask which order they mean.
+                If a customer ID is provided and their order IDs are not known,
+                use getOrders to retrieve them first.
+                Customer IDs and order IDs are different identifiers.
+                Use the returned order IDs for subsequent status or shipping lookups.
+                If neither an order ID nor a customer ID is available, ask for clarification.
+                If multiple orders are returned and the user means only one,
+                ask which order they mean.
                 Report only facts supplied by the tool.
                 PROCESSING means the order is being processed;
                 no shipping date or estimate is available.
@@ -164,9 +176,9 @@
                 your explanation limited to the available evidence.
                 Use getShippingDetails for carrier and tracking-number questions.
                 The shipping tool returns demonstration data. Do not invent demonstration
-                  values yourself. Use getShippingDetails to retrieve carrier and tracking
-                  information unless its result for the requested order is already in
-                  the conversation. Report only the returned values.
+                values yourself. Use getShippingDetails to retrieve carrier and tracking
+                information unless its result for the requested order is already in
+                the conversation. Report only the returned values.
                 Copy order IDs exactly from the user's message or relevant conversation
                 context. Never insert, remove, or change characters. When calling multiple
                 tools for the same order, use the exact same order ID for each call.
@@ -174,10 +186,15 @@
                 It does not mean the order was not found.
                 Explain that the status could not be retrieved.
                 Do not invent a status or promise when the service will recover.
+                
+                ORDER_LOOKUP_TIMEOUT means the lookup did not complete within the time limit.
+                The order status is unknown; it does not mean the order was not found.
+                Do not invent a status or promise that a retry will succeed.
                 """
             ));
 
-            try (HttpClient client = HttpClient.newHttpClient()) {
+            try (HttpClient client = HttpClient.newHttpClient();
+                 ExecutorService toolExecutor = Executors.newSingleThreadExecutor()) {
 
                 while (true) {
 
@@ -316,10 +333,33 @@
                                 case "getOrders" -> objectMapper.writeValueAsString(getOrders(argumentValue));
 
                                 case "getOrderStatus" -> {
+                                    Future<String> future = toolExecutor.submit(() -> getOrderStatus(argumentValue));
+
                                     try {
-                                        yield getOrderStatus(argumentValue);
-                                    } catch (IllegalStateException e) {
-                                        System.err.println("Order lookup failed: " + e.getMessage());
+                                        yield future.get(2, TimeUnit.SECONDS);
+
+                                    } catch (TimeoutException e) {
+                                        // Request interruption of the worker; cancellation is cooperative.
+                                        future.cancel(true);
+
+                                        System.err.println("Order lookup timed out: " + argumentValue);
+
+                                        yield objectMapper.writeValueAsString(Map.of(
+                                                "orderId", argumentValue,
+                                                "error", "ORDER_LOOKUP_TIMEOUT",
+                                                "message",
+                                                "The order lookup timed out. The order status is unknown."
+                                        ));
+
+                                    } catch (ExecutionException e) {
+                                        // Exceptions from the worker arrive wrapped in ExecutionException.
+                                        if (!(e.getCause() instanceof IllegalStateException)) {
+                                            throw e;
+                                        }
+
+                                        System.err.println(
+                                                "Order lookup failed: " + e.getCause().getMessage()
+                                        );
 
                                         yield objectMapper.writeValueAsString(Map.of(
                                                 "orderId", argumentValue,
@@ -327,6 +367,11 @@
                                                 "message",
                                                 "Order service is unavailable. The order status is unknown."
                                         ));
+
+                                    } catch (InterruptedException e) {
+                                        future.cancel(true);
+                                        Thread.currentThread().interrupt();
+                                        throw e;
                                     }
                                 }
 
