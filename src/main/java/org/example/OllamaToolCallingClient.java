@@ -18,6 +18,7 @@
     import java.net.http.HttpRequest;
     import java.net.http.HttpResponse;
     import java.util.Scanner;
+    import java.util.concurrent.atomic.AtomicBoolean;
 
     import tools.jackson.databind.ObjectMapper;
     import tools.jackson.databind.JsonNode;
@@ -26,11 +27,18 @@
 
         private final static boolean simulateOrderServiceFailure = false;
         private static final boolean simulateSlowOrderService = false;
+        private static final boolean simulateFirstOrderLookupFailure = false;
+
+        private static final AtomicBoolean firstOrderLookup = new AtomicBoolean(true);
 
         private static String getOrderStatus(String orderId) throws InterruptedException {
 
+            if (simulateFirstOrderLookupFailure && firstOrderLookup.compareAndSet(true, false)) {
+                throw new OrderServiceUnavailableException("Simulated temporary service failure");
+            }
+
             if (simulateOrderServiceFailure) {
-                throw new IllegalStateException("Order service is unavailable");
+                throw new OrderServiceUnavailableException("Order service is unavailable");
             }
 
             if (simulateSlowOrderService) {
@@ -42,6 +50,32 @@
                 case "789" -> "PROCESSING";
                 default -> "NOT_FOUND";
             };
+        }
+
+        private static String getOrderStatusWithRetry(String orderId)
+                throws InterruptedException {
+
+            int maxAttempts = 2; // Initial attempt plus one retry.
+
+            for (int attempt = 1; attempt <= maxAttempts; attempt++) {
+
+                System.out.println("Order lookup attempt: " + attempt);
+
+                try {
+                    return getOrderStatus(orderId);
+
+                } catch (OrderServiceUnavailableException e) {
+                    if (attempt == maxAttempts) {
+                        throw e;
+                    }
+
+                    System.out.println("Order service unavailable. Retrying once...");
+
+                    Thread.sleep(200); // Brief pause before retrying.
+                }
+            }
+
+            throw new IllegalStateException("Unexpected end of retry loop");
         }
 
         private static Map<String, Object> orderStatusTool() {
@@ -333,7 +367,7 @@
                                 case "getOrders" -> objectMapper.writeValueAsString(getOrders(argumentValue));
 
                                 case "getOrderStatus" -> {
-                                    Future<String> future = toolExecutor.submit(() -> getOrderStatus(argumentValue));
+                                    Future<String> future = toolExecutor.submit(() -> getOrderStatusWithRetry(argumentValue));
 
                                     try {
                                         yield future.get(2, TimeUnit.SECONDS);
@@ -353,7 +387,7 @@
 
                                     } catch (ExecutionException e) {
                                         // Exceptions from the worker arrive wrapped in ExecutionException.
-                                        if (!(e.getCause() instanceof IllegalStateException)) {
+                                        if (!(e.getCause() instanceof OrderServiceUnavailableException)) {
                                             throw e;
                                         }
 
@@ -409,4 +443,12 @@
 
         } // End main.
 
-    } // End class.
+        private static class OrderServiceUnavailableException
+                extends IllegalStateException {
+
+            OrderServiceUnavailableException(String message) {
+                super(message);
+            }
+        }
+
+    } // End Main class.
