@@ -13,6 +13,9 @@
     import java.util.concurrent.TimeoutException;
     import java.util.concurrent.ExecutionException;
 
+    import java.nio.file.Files;
+    import java.nio.file.Path;
+
     import java.net.URI;
     import java.net.http.HttpClient;
     import java.net.http.HttpRequest;
@@ -187,6 +190,50 @@
             );
         }
 
+        private static void saveConversation(ObjectMapper objectMapper, List<Map<?, ?>> messages)
+                throws Exception {
+
+            Path file = Path.of("conversation.json");
+
+            String json = objectMapper.writerWithDefaultPrettyPrinter()
+                    .writeValueAsString(messages);
+
+            Files.writeString(file, json);
+
+            System.out.println("Conversation saved to: " + file.toAbsolutePath());
+        }
+
+        private static void loadConversation(ObjectMapper objectMapper, List<Map<?, ?>> messages)
+                throws Exception {
+
+            Path file = Path.of("conversation.json");
+
+            if (!Files.exists(file)) {
+                System.out.println("No saved conversation. Starting fresh.");
+                return;
+            }
+
+            JsonNode savedMessages = objectMapper.readTree(Files.readString(file));
+
+            if (!savedMessages.isArray()) {
+                throw new IllegalStateException("Saved conversation must be a JSON array.");
+            }
+
+            int loadedCount = 0;
+
+            for (JsonNode message : savedMessages) {
+                // Keep the current system instructions supplied by our Java code.
+                if ("system".equals(message.path("role").asString(""))) {
+                    continue;
+                }
+
+                messages.add(objectMapper.treeToValue(message, Map.class));
+                loadedCount++;
+            }
+
+            System.out.println("Loaded " + loadedCount + " saved conversation messages.");
+        }
+
         public static void main(String[] args) throws Exception {
 
             Scanner scanner = new Scanner(System.in);
@@ -236,6 +283,9 @@
                 Do not invent a status or promise that a retry will succeed.
                 """
             ));
+
+            // Existing messages.add(...) containing the system prompt ends here.
+            loadConversation(objectMapper, messages);
 
             try (HttpClient client = HttpClient.newHttpClient();
                  ExecutorService toolExecutor = Executors.newSingleThreadExecutor()) {
@@ -340,6 +390,10 @@
                                     .asString("");
 
                             System.out.println("Model answer: " + answer);
+
+                            // The assistant message was already added to messages above.
+                            saveConversation(objectMapper, messages);
+
                             answered = true;
                             break;
                         }
