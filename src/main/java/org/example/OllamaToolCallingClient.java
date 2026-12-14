@@ -16,6 +16,8 @@
     import java.nio.file.Files;
     import java.nio.file.Path;
 
+    import java.nio.file.StandardCopyOption;
+
     import java.net.URI;
     import java.net.http.HttpClient;
     import java.net.http.HttpRequest;
@@ -190,17 +192,41 @@
             );
         }
 
-        private static void saveConversation(ObjectMapper objectMapper, List<Map<?, ?>> messages)
-                throws Exception {
+        private static void saveConversation(
+                ObjectMapper objectMapper,
+                List<Map<?, ?>> messages
+        ) throws Exception {
 
-            Path file = Path.of("conversation.json");
+            Path file = Path.of("conversation.json").toAbsolutePath();
 
             String json = objectMapper.writerWithDefaultPrettyPrinter()
                     .writeValueAsString(messages);
 
-            Files.writeString(file, json);
+            // Use the same directory so both files are on the same filesystem.
+            Path temporaryFile = Files.createTempFile(
+                    file.getParent(),
+                    "conversation-",
+                    ".tmp"
+            );
 
-            System.out.println("Conversation saved to: " + file.toAbsolutePath());
+            try {
+                // Finish writing before touching the existing saved conversation.
+                Files.writeString(temporaryFile, json);
+
+                // Replace the saved file atomically.
+                Files.move(
+                        temporaryFile,
+                        file,
+                        StandardCopyOption.ATOMIC_MOVE,
+                        StandardCopyOption.REPLACE_EXISTING
+                );
+
+                System.out.println("Conversation saved to: " + file);
+
+            } finally {
+                // Remove the temporary file if writing or moving failed.
+                Files.deleteIfExists(temporaryFile);
+            }
         }
 
         private static void loadConversation(ObjectMapper objectMapper, List<Map<?, ?>> messages)

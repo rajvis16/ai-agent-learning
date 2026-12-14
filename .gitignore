@@ -36,7 +36,7 @@ build/
 .vscode/
 
 ### AI Harness (OllamaToolCallingClient) conversation file
-/conversation.json
+/conversation-*.tmp
 
 ### Mac OS ###
 .DS_Store
