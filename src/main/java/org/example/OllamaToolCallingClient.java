@@ -285,7 +285,14 @@
             ));
 
             // Existing messages.add(...) containing the system prompt ends here.
-            loadConversation(objectMapper, messages);
+            try {
+                loadConversation(objectMapper, messages);
+            } catch (Exception e) {
+                System.err.println("Could not load conversation.json: " + e.getMessage());
+                System.err.println("The saved file has not been changed. "
+                                + "Restore it or move it aside before restarting.");
+                return;
+            }
 
             try (HttpClient client = HttpClient.newHttpClient();
                  ExecutorService toolExecutor = Executors.newSingleThreadExecutor()) {
