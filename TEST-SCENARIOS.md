@@ -68,3 +68,23 @@ Expected:
 Actual: Passed after retry support was added. One attempt timed out,
 ORDER_LOOKUP_TIMEOUT was returned, and the model reported the status
 as unknown. Console remained usable.
+
+## Conversation persistence and atomic save
+
+Setup: All simulation flags are false.
+
+Steps:
+1. Start without conversation.json.
+2. Ask for the status of order 456.
+3. Confirm the conversation is saved, then exit.
+4. Restart and ask: What order were we discussing?
+5. Confirm the updated conversation is saved again.
+
+Expected:
+- Missing file starts a fresh session.
+- Restart loads four saved conversation messages.
+- Model identifies order 456.
+- Saving replaces the existing file successfully.
+
+Actual: Passed.
+Note: Interruption during writing has not been tested.
