@@ -194,13 +194,21 @@
 
         private static void saveConversation(
                 ObjectMapper objectMapper,
-                List<Map<?, ?>> messages
+                List<Map<?, ?>> messages,
+                String status,
+                int modelCallsUsed
         ) throws Exception {
+
+            Map<String, Object> checkpoint = Map.of(
+                    "status", status,
+                    "modelCallsUsed", modelCallsUsed,
+                    "messages", messages
+            );
 
             Path file = Path.of("conversation.json").toAbsolutePath();
 
             String json = objectMapper.writerWithDefaultPrettyPrinter()
-                    .writeValueAsString(messages);
+                    .writeValueAsString(checkpoint);
 
             // Use the same directory so both files are on the same filesystem.
             Path temporaryFile = Files.createTempFile(
@@ -229,20 +237,68 @@
             }
         }
 
-        private static void loadConversation(ObjectMapper objectMapper, List<Map<?, ?>> messages)
+        private static LoadedCheckpoint loadConversation(ObjectMapper objectMapper, List<Map<?, ?>> messages)
                 throws Exception {
 
             Path file = Path.of("conversation.json");
 
             if (!Files.exists(file)) {
                 System.out.println("No saved conversation. Starting fresh.");
-                return;
+                return new LoadedCheckpoint("COMPLETED", 0);
             }
 
-            JsonNode savedMessages = objectMapper.readTree(Files.readString(file));
+            JsonNode savedData = objectMapper.readTree(Files.readString(file));
+            JsonNode savedMessages;
+
+            String status = "COMPLETED";
+            int modelCallsUsed = 0;
+
+            if (savedData.isArray()) {
+                // Support conversation files created before checkpoint metadata.
+                savedMessages = savedData;
+
+            } else if (savedData.isObject()) {
+                status = savedData.path("status").asString("");
+
+                if (!List.of("COMPLETED", "IN_PROGRESS", "STOPPED").contains(status)) {
+                    throw new IllegalStateException(
+                            "Invalid checkpoint status: " + status
+                    );
+                }
+
+                JsonNode callsNode = savedData.path("modelCallsUsed");
+
+                if (!callsNode.isIntegralNumber()
+                        || !callsNode.canConvertToInt()) {
+                    throw new IllegalStateException(
+                            "modelCallsUsed must be an integer."
+                    );
+                }
+
+                modelCallsUsed = callsNode.asInt();
+
+                if (modelCallsUsed < 0 || modelCallsUsed > 5) {
+                    throw new IllegalStateException(
+                            "modelCallsUsed must be between 0 and 5."
+                    );
+                }
+
+                if ("IN_PROGRESS".equals(status) && modelCallsUsed >= 5) {
+                    throw new IllegalStateException(
+                            "An IN_PROGRESS checkpoint must have remaining model calls."
+                    );
+                }
+
+                savedMessages = savedData.path("messages");
+
+            } else {
+                throw new IllegalStateException("Invalid conversation file format.");
+            }
 
             if (!savedMessages.isArray()) {
-                throw new IllegalStateException("Saved conversation must be a JSON array.");
+                throw new IllegalStateException(
+                        "Saved messages must be a JSON array."
+                );
             }
 
             int loadedCount = 0;
@@ -258,6 +314,8 @@
             }
 
             System.out.println("Loaded " + loadedCount + " saved conversation messages.");
+
+            return new LoadedCheckpoint(status, modelCallsUsed);
         }
 
         public static void main(String[] args) throws Exception {
@@ -310,9 +368,10 @@
                 """
             ));
 
-            // Existing messages.add(...) containing the system prompt ends here.
+            LoadedCheckpoint loadedCheckpoint;
+
             try {
-                loadConversation(objectMapper, messages);
+                loadedCheckpoint = loadConversation(objectMapper, messages);
             } catch (Exception e) {
                 System.err.println("Could not load conversation.json: " + e.getMessage());
                 System.err.println("The saved file has not been changed. "
@@ -320,38 +379,58 @@
                 return;
             }
 
+            System.out.println(
+                    "Checkpoint status: " + loadedCheckpoint.status()
+                            + ", model calls used: "
+                            + loadedCheckpoint.modelCallsUsed());
+
             try (HttpClient client = HttpClient.newHttpClient();
                  ExecutorService toolExecutor = Executors.newSingleThreadExecutor()) {
 
+                boolean resumePending =
+                        "IN_PROGRESS".equals(loadedCheckpoint.status());
+
                 while (true) {
+                    int modelCallsUsed = 0;
 
-                    System.out.print("Enter your question (or /bye to exit): ");
+                    if (resumePending) {
+                        // Continue the saved question without asking the user again.
+                        modelCallsUsed = loadedCheckpoint.modelCallsUsed();
+                        resumePending = false;
 
-                    if (!scanner.hasNextLine()) {
-                        break;
+                        System.out.println(
+                                "Resuming investigation after "
+                                        + modelCallsUsed + " saved model calls."
+                        );
+
+                    } else {
+                        System.out.print("Enter your question (or /bye to exit): ");
+
+                        if (!scanner.hasNextLine()) {
+                            break;
+                        }
+
+                        String question = scanner.nextLine();
+
+                        if (question.equalsIgnoreCase("/bye")) {
+                            System.out.println("Goodbye!");
+                            break;
+                        }
+
+                        if (question.isBlank()) {
+                            continue;
+                        }
+
+                        messages.add(Map.of(
+                                "role", "user",
+                                "content", question
+                        ));
                     }
-
-                    String question = scanner.nextLine();
-
-                    if (question.equalsIgnoreCase("/bye")) {
-                        System.out.println("Goodbye!");
-                        break;
-                    }
-
-                    if (question.isBlank()) {
-                        continue;
-                    }
-
-                    messages.add(Map.of(
-                            "role", "user",
-                            "content", question
-                    ));
-
                     int maxModelCalls = 5;
                     boolean answered = false;
                     boolean modelCallTimedOut = false;
 
-                    for (int step = 1; step <= maxModelCalls; step++) {
+                    for (int step = modelCallsUsed + 1; step <= maxModelCalls; step++) {
 
                         System.out.println("Agent step: " + step);
 
@@ -392,8 +471,13 @@
                             );
                         } catch (HttpTimeoutException e) {
                             System.out.println(
-                                    "The model request timed out. This investigation could not be completed."
+                                    "The model request timed out. "
+                                            + "This investigation could not be completed."
                             );
+
+                            // Count the timed-out request and prevent automatic resuming.
+                            saveConversation(objectMapper, messages, "STOPPED", step);
+
                             modelCallTimedOut = true;
                             break;
                         }
@@ -425,7 +509,7 @@
                             System.out.println("Model answer: " + answer);
 
                             // The assistant message was already added to messages above.
-                            saveConversation(objectMapper, messages);
+                            saveConversation(objectMapper, messages, "COMPLETED", step);
 
                             answered = true;
                             break;
@@ -526,6 +610,13 @@
 
                             messages.add(toolMessage);
                         } // End tool-execution loop.
+
+                        // All requested tools have returned; save before the next model call.
+                        // If the call budget is exhausted, do not mark this as resumable.
+                        String status = step < maxModelCalls ? "IN_PROGRESS" : "STOPPED";
+                        saveConversation(objectMapper, messages, status, step);
+
+
                     } // End bounded agent loop.
 
                     if (!answered && !modelCallTimedOut) {
@@ -539,6 +630,12 @@
             } // Close HttpClient.
 
         } // End main.
+
+        private record LoadedCheckpoint(
+                String status,
+                int modelCallsUsed
+        ) {
+        }
 
         private static class OrderServiceUnavailableException
                 extends IllegalStateException {

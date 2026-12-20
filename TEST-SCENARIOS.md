@@ -88,3 +88,46 @@ Expected:
 
 Actual: Passed.
 Note: Interruption during writing has not been tested.
+
+## Resume an unfinished investigation after restart
+
+Setup:
+- All service simulation flags are false.
+- Start with no conversation.json; move any existing file aside.
+- Temporarily exit main() immediately after saving the first
+  tool-result checkpoint.
+
+Question: What is the status of order 456?
+
+Steps:
+1. Run the application.
+2. Confirm getOrderStatus("456") returns SHIPPED.
+3. Let the temporary test block exit the application after saving.
+4. Confirm conversation.json contains:
+    - status: IN_PROGRESS
+    - modelCallsUsed: 1
+    - The original question, tool request, and SHIPPED result.
+5. Remove the temporary exit block.
+6. Run the application again without changing conversation.json.
+
+Expected:
+- Startup loads the unfinished checkpoint.
+- Investigation resumes automatically at agent step 2.
+- No new user question is required.
+- The saved tool result is reused without executing the lookup again.
+- The model reports that order 456 is SHIPPED.
+- The console accepts another question.
+- The final checkpoint contains status COMPLETED and modelCallsUsed 2.
+
+Actual:
+- Passed: automatic resume at step 2, saved result reused,
+  correct final answer, and console prompt restored.
+- Final checkpoint fields: pending inspection.
+
+Scope:
+- Verified restart after a saved tool-result checkpoint.
+- Does not test interruption during tool execution or file writing.
+
+Cleanup:
+- Ensure the temporary exit block is removed.
+- Keep runtime conversation files out of Git.
