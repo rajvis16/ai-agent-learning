@@ -9,6 +9,7 @@ import java.util.UUID;
 import org.springframework.ai.chat.client.ChatClient;
 import org.springframework.boot.CommandLineRunner;
 import org.springframework.stereotype.Component;
+import org.springframework.ai.ollama.api.OllamaChatOptions;
 
 import java.util.Scanner;
 
@@ -66,7 +67,12 @@ public class SpringAiConsoleClient implements CommandLineRunner {
                 // Retrieves the previous messages from the chatMemory
                 // After the call records the assistant's answer in the chatMemory
                 // It also records the new user message as part of processing the request.
-                .defaultAdvisors(MessageChatMemoryAdvisor.builder(chatMemory).build()
+                .defaultOptions(OllamaChatOptions.builder().build())
+                .defaultAdvisors(
+                        MessageChatMemoryAdvisor.builder(chatMemory)
+                                .order(-100)
+                                .build(),
+                        new BoundedToolCallAdvisor(5)
                 )
                 .build();
     }
@@ -96,16 +102,21 @@ public class SpringAiConsoleClient implements CommandLineRunner {
                 continue;
             }
 
-            String answer = chatClient.prompt()
-                    .user(question)
-                    .advisors(advisor -> advisor.param(
-                            ChatMemory.CONVERSATION_ID,
-                            conversationId
-                    ))
-                    .call()
-                    .content();
+            try {
+                String answer = chatClient.prompt()
+                        .user(question)
+                        .advisors(advisor -> advisor.param(
+                                ChatMemory.CONVERSATION_ID,
+                                conversationId
+                        ))
+                        .call()
+                        .content();
 
-            System.out.println("Model answer: " + answer);
+                System.out.println("Model answer: " + answer);
+
+            } catch (BoundedToolCallAdvisor.AgentCallLimitException e) {
+                System.out.println(e.getMessage());
+            }
         }
     }
 }
