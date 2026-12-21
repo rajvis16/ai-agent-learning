@@ -1,5 +1,11 @@
 package org.example.springai;
 
+import org.springframework.ai.chat.memory.ChatMemory;
+import org.springframework.ai.chat.memory.MessageWindowChatMemory;
+import org.springframework.ai.chat.client.advisor.MessageChatMemoryAdvisor;
+
+import java.util.UUID;
+
 import org.springframework.ai.chat.client.ChatClient;
 import org.springframework.boot.CommandLineRunner;
 import org.springframework.stereotype.Component;
@@ -12,6 +18,11 @@ public class SpringAiConsoleClient implements CommandLineRunner {
     private final ChatClient chatClient;
 
     public SpringAiConsoleClient(ChatClient.Builder builder, OrderTools orderTools) {
+
+        ChatMemory chatMemory = MessageWindowChatMemory.builder()
+                .maxMessages(20)
+                .build();
+
         this.chatClient = builder
                 .defaultSystem("""
                     Use the order lookup tool for order-status questions.
@@ -52,6 +63,8 @@ public class SpringAiConsoleClient implements CommandLineRunner {
                 Do not invent a status or promise that a retry will succeed.
                 """)
                 .defaultTools(orderTools)
+                .defaultAdvisors(MessageChatMemoryAdvisor.builder(chatMemory).build()
+                )
                 .build();
     }
 
@@ -59,19 +72,37 @@ public class SpringAiConsoleClient implements CommandLineRunner {
     public void run(String... args) {
         Scanner scanner = new Scanner(System.in);
 
-        System.out.print("Enter your question: ");
+        // All questions in this console session share one conversation.
+        String conversationId = UUID.randomUUID().toString();
 
-        if (!scanner.hasNextLine()) {
-            return;
+        while (true) {
+            System.out.print("Enter your question (or /bye to exit): ");
+
+            if (!scanner.hasNextLine()) {
+                break;
+            }
+
+            String question = scanner.nextLine().trim();
+
+            if (question.equalsIgnoreCase("/bye")) {
+                System.out.println("Goodbye!");
+                break;
+            }
+
+            if (question.isBlank()) {
+                continue;
+            }
+
+            String answer = chatClient.prompt()
+                    .user(question)
+                    .advisors(advisor -> advisor.param(
+                            ChatMemory.CONVERSATION_ID,
+                            conversationId
+                    ))
+                    .call()
+                    .content();
+
+            System.out.println("Model answer: " + answer);
         }
-
-        String question = scanner.nextLine();
-
-        String answer = chatClient.prompt()
-                .user(question)
-                .call()
-                .content();
-
-        System.out.println("Model answer: " + answer);
     }
 }
