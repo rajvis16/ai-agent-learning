@@ -63,6 +63,9 @@ public class SpringAiConsoleClient implements CommandLineRunner {
                 Do not invent a status or promise that a retry will succeed.
                 """)
                 .defaultTools(orderTools)
+                // Retrieves the previous messages from the chatMemory
+                // After the call records the assistant's answer in the chatMemory
+                // It also records the new user message as part of processing the request.
                 .defaultAdvisors(MessageChatMemoryAdvisor.builder(chatMemory).build()
                 )
                 .build();
