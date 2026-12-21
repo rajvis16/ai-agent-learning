@@ -1,0 +1,14 @@
+spring:
+  application:
+    name: ai-agent-learning
+
+  main:
+    web-application-type: none
+
+  ai:
+    ollama:
+      base-url: http://localhost:11434
+      chat:
+        options:
+          model: qwen3:4b-instruct
+          temperature: 0
