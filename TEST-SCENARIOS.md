@@ -177,3 +177,14 @@ Simulation flag restored to false after testing.
 - Result: PASS.
 
 Both simulation flags restored to false.
+
+## Spring AI: Persistent conversation memory
+
+- Storage: H2 file database at ./data/chat-memory.
+- Conversation ID: console-learning.
+- First run: Asked for order 456's status; received SHIPPED.
+- Exited with /bye and restarted the application.
+- Second run: Asked "What order were we discussing?"
+- Actual: "We were discussing order 456." No tool call was needed.
+- Result: PASS.
+- Scope: Conversation recall after restart; not interrupted-workflow recovery.

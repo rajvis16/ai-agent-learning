@@ -1,10 +1,9 @@
 package org.example.springai;
 
 import org.springframework.ai.chat.memory.ChatMemory;
+import org.springframework.ai.chat.memory.ChatMemoryRepository;
 import org.springframework.ai.chat.memory.MessageWindowChatMemory;
 import org.springframework.ai.chat.client.advisor.MessageChatMemoryAdvisor;
-
-import java.util.UUID;
 
 import org.springframework.ai.chat.client.ChatClient;
 import org.springframework.boot.CommandLineRunner;
@@ -18,9 +17,13 @@ public class SpringAiConsoleClient implements CommandLineRunner {
 
     private final ChatClient chatClient;
 
-    public SpringAiConsoleClient(ChatClient.Builder builder, OrderTools orderTools, OrderToolExceptionProcessor exceptionProcessor) {
+    public SpringAiConsoleClient(ChatClient.Builder builder,
+                                 OrderTools orderTools,
+                                 OrderToolExceptionProcessor exceptionProcessor,
+                                 ChatMemoryRepository chatMemoryRepository) {
 
         ChatMemory chatMemory = MessageWindowChatMemory.builder()
+                .chatMemoryRepository(chatMemoryRepository)
                 .maxMessages(20)
                 .build();
 
@@ -91,8 +94,9 @@ public class SpringAiConsoleClient implements CommandLineRunner {
     public void run(String... args) {
         Scanner scanner = new Scanner(System.in);
 
-        // All questions in this console session share one conversation.
-        String conversationId = UUID.randomUUID().toString();
+        // Fixed ID for our single-user console persistence test.
+        // Reusing it retrieves the same conversation after restarting.
+        String conversationId = "console-learning";
 
         while (true) {
             System.out.print("Enter your question (or /bye to exit): ");

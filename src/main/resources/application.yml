@@ -5,7 +5,21 @@ spring:
   main:
     web-application-type: none
 
+  datasource:
+    # File mode preserves data when the application exits.
+    # The path is relative to the directory where you start the app.
+    url: jdbc:h2:file:./data/chat-memory
+    username: sa
+    password: ""
+    driver-class-name: org.h2.Driver
+
   ai:
+    chat:
+      memory:
+        repository:
+          jdbc:
+            initialize-schema: always
+
     ollama:
       base-url: http://localhost:11434
       chat:
