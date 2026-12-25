@@ -3,6 +3,7 @@ package org.example.springai;
 import java.util.List;
 import java.util.Map;
 
+import org.example.springai.exception.OrderServiceUnavailableException;
 import org.springframework.ai.tool.annotation.Tool;
 import org.springframework.ai.tool.annotation.ToolParam;
 import org.springframework.stereotype.Component;
@@ -10,15 +11,19 @@ import org.springframework.stereotype.Component;
 @Component
 public class OrderTools {
 
+    private static final boolean SIMULATE_ORDER_SERVICE_FAILURE = false;
+
     @Tool(description = "Look up the current status of an order.")
     public String getOrderStatus(
             @ToolParam(description = "The order ID to look up.")
             String orderId) {
 
         if (orderId == null || orderId.isBlank()) {
-            throw new IllegalArgumentException(
-                    "orderId must be a nonblank string"
-            );
+            throw new IllegalArgumentException("orderId must be a nonblank string");
+        }
+
+        if (SIMULATE_ORDER_SERVICE_FAILURE) {
+            throw new OrderServiceUnavailableException("Simulated order service failure");
         }
 
         String status = switch (orderId) {
@@ -27,10 +32,7 @@ public class OrderTools {
             default -> "NOT_FOUND";
         };
 
-        System.out.println(
-                "Executed getOrderStatus: orderId="
-                        + orderId + ", result=" + status
-        );
+        System.out.println("Executed getOrderStatus: orderId="+ orderId + ", result=" + status);
 
         return status;
     }

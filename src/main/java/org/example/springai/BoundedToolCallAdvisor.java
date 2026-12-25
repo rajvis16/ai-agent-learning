@@ -4,6 +4,7 @@ import org.springframework.ai.chat.client.ChatClientRequest;
 import org.springframework.ai.chat.client.advisor.ToolCallAdvisor;
 import org.springframework.ai.chat.client.advisor.api.CallAdvisorChain;
 import org.springframework.ai.model.tool.ToolCallingManager;
+import org.springframework.ai.tool.execution.ToolExecutionExceptionProcessor;
 
 import java.util.concurrent.atomic.AtomicInteger;
 
@@ -30,8 +31,9 @@ public class BoundedToolCallAdvisor extends ToolCallAdvisor {
 
     private final int maxModelCalls;
 
-    public BoundedToolCallAdvisor(int maxModelCalls) {
-        super(ToolCallingManager.builder().build(), 0);
+    public BoundedToolCallAdvisor(int maxModelCalls,
+                                  ToolExecutionExceptionProcessor exceptionProcessor) {
+        super(ToolCallingManager.builder().toolExecutionExceptionProcessor(exceptionProcessor).build(), 0);
 
         if (maxModelCalls < 1) {
             throw new IllegalArgumentException(

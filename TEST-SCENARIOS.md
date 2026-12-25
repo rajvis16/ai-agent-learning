@@ -131,3 +131,31 @@ Scope:
 Cleanup:
 - Ensure the temporary exit block is removed.
 - Keep runtime conversation files out of Git.
+
+## Spring AI: Order-service failure handling
+
+### Service unavailable
+
+- Setup: Set SIMULATE_ORDER_SERVICE_FAILURE to true.
+- Start a fresh application.
+- Question: What is the status of order 456?
+- Expected:
+    - The tool throws OrderServiceUnavailableException.
+    - OrderToolExceptionProcessor converts it into an ORDER_LOOKUP_FAILED tool result.
+    - The model explains that the service is unavailable and the status is unknown.
+    - No status is invented; the failure is not reported as NOT_FOUND.
+- Actual: Matched expectations. Final answer received after two model calls.
+- Result: PASS.
+
+### Healthy service
+
+- Setup: Set SIMULATE_ORDER_SERVICE_FAILURE to false.
+- Start a fresh application.
+- Question: What is the status of order 456?
+- Expected:
+    - getOrderStatus returns SHIPPED.
+    - The model reports SHIPPED.
+- Actual: Matched expectations. Final answer received after two model calls.
+- Result: PASS.
+
+Simulation flag restored to false after testing.

@@ -18,7 +18,7 @@ public class SpringAiConsoleClient implements CommandLineRunner {
 
     private final ChatClient chatClient;
 
-    public SpringAiConsoleClient(ChatClient.Builder builder, OrderTools orderTools) {
+    public SpringAiConsoleClient(ChatClient.Builder builder, OrderTools orderTools, OrderToolExceptionProcessor exceptionProcessor) {
 
         ChatMemory chatMemory = MessageWindowChatMemory.builder()
                 .maxMessages(20)
@@ -78,7 +78,7 @@ public class SpringAiConsoleClient implements CommandLineRunner {
                                 // this memory advisor's default order is lower than 0.
                                 .order(-100)
                                 .build(),
-                        new BoundedToolCallAdvisor(5)
+                        new BoundedToolCallAdvisor(5, exceptionProcessor)
                 )
                 .build();
     }
