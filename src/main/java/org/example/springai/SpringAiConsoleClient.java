@@ -64,12 +64,18 @@ public class SpringAiConsoleClient implements CommandLineRunner {
                 Do not invent a status or promise that a retry will succeed.
                 """)
                 .defaultTools(orderTools)
-                // Retrieves the previous messages from the chatMemory
-                // After the call records the assistant's answer in the chatMemory
-                // It also records the new user message as part of processing the request.
+                // Supply tool-calling options required by the tool-loop advisor.
+                // Model and temperature remain configured in the resources/application.yml.
                 .defaultOptions(OllamaChatOptions.builder().build())
                 .defaultAdvisors(
                         MessageChatMemoryAdvisor.builder(chatMemory)
+                                // Lower order values enter first. Our tool-loop advisor has order 0,
+                                // so -100 makes this advisor load conversation history before that loop
+                                // and record the final answer after it returns.
+                                // -1 would work too. Using 1 would put memory processing inside
+                                // each loop iteration instead of around the whole investigation.
+                                // Omitting order() also works here: in Spring AI 1.1.2,
+                                // this memory advisor's default order is lower than 0.
                                 .order(-100)
                                 .build(),
                         new BoundedToolCallAdvisor(5)
