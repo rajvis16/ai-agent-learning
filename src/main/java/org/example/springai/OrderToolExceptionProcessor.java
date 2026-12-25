@@ -1,5 +1,6 @@
 package org.example.springai;
 
+import org.example.springai.exception.OrderLookupTimeoutException;
 import org.example.springai.exception.OrderServiceUnavailableException;
 import org.springframework.ai.tool.execution.ToolExecutionException;
 import org.springframework.ai.tool.execution.ToolExecutionExceptionProcessor;
@@ -24,6 +25,16 @@ public class OrderToolExceptionProcessor implements ToolExecutionExceptionProces
             return """
                     ORDER_LOOKUP_FAILED:
                     The order service is unavailable.
+                    The order status is unknown.
+                    """;
+        }
+
+        if (cause instanceof OrderLookupTimeoutException) {
+            System.out.println("Order lookup timed out. Returning failure to the model.");
+
+            return """
+                    ORDER_LOOKUP_TIMEOUT:
+                    The order lookup did not complete within the time limit.
                     The order status is unknown.
                     """;
         }

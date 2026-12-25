@@ -2,7 +2,10 @@ package org.example.springai;
 
 import java.util.List;
 import java.util.Map;
+import java.util.concurrent.*;
 
+import jakarta.annotation.PreDestroy;
+import org.example.springai.exception.OrderLookupTimeoutException;
 import org.example.springai.exception.OrderServiceUnavailableException;
 import org.springframework.ai.tool.annotation.Tool;
 import org.springframework.ai.tool.annotation.ToolParam;
@@ -12,6 +15,12 @@ import org.springframework.stereotype.Component;
 public class OrderTools {
 
     private static final boolean SIMULATE_ORDER_SERVICE_FAILURE = false;
+    private static final boolean SIMULATE_SLOW_ORDER_SERVICE = false;
+
+    private static final long ORDER_LOOKUP_TIMEOUT_SECONDS = 2;
+
+    // Owned by this Spring component and reused across tool calls.
+    private final ExecutorService orderLookupExecutor = Executors.newVirtualThreadPerTaskExecutor();
 
     @Tool(description = "Look up the current status of an order.")
     public String getOrderStatus(
@@ -22,17 +31,43 @@ public class OrderTools {
             throw new IllegalArgumentException("orderId must be a nonblank string");
         }
 
-        if (SIMULATE_ORDER_SERVICE_FAILURE) {
-            throw new OrderServiceUnavailableException("Simulated order service failure");
+        Future<String> future = orderLookupExecutor.submit(() -> lookupOrderStatus(orderId));
+
+        // Wait at most two seconds for the backend result.
+        String status;
+        try {
+            status = future.get(ORDER_LOOKUP_TIMEOUT_SECONDS, TimeUnit.SECONDS);
+
+            System.out.println("Executed getOrderStatus: orderId="+ orderId + ", result=" + status);
+        } catch (TimeoutException e) {
+            // Request interruption of the task; cancellation is cooperative.
+            future.cancel(true);
+
+            throw new OrderLookupTimeoutException("Order lookup timed out for order " + orderId, e);
+
+        } catch (ExecutionException e) {
+            // Future wraps exceptions thrown by the backend task.
+            // Unwrap them so our processor sees the original failure.
+            Throwable cause = e.getCause();
+
+            if (cause instanceof RuntimeException runtimeException) {
+                throw runtimeException;
+            }
+
+            if (cause instanceof Error error) {
+                throw error;
+            }
+
+            throw new IllegalStateException("Order lookup failed unexpectedly", cause);
+
+        } catch (InterruptedException e) {
+            future.cancel(true);
+
+            // Preserve interruption so callers can respond to cancellation.
+            Thread.currentThread().interrupt();
+
+            throw new IllegalStateException("Interrupted while waiting for the order lookup", e);
         }
-
-        String status = switch (orderId) {
-            case "456" -> "SHIPPED";
-            case "789" -> "PROCESSING";
-            default -> "NOT_FOUND";
-        };
-
-        System.out.println("Executed getOrderStatus: orderId="+ orderId + ", result=" + status);
 
         return status;
     }
@@ -106,5 +141,27 @@ public class OrderTools {
         );
 
         return details;
+    }
+
+    private String lookupOrderStatus(String orderId) throws InterruptedException {
+
+        if (SIMULATE_ORDER_SERVICE_FAILURE) {
+            throw new OrderServiceUnavailableException("Simulated order service failure");
+        }
+
+        if (SIMULATE_SLOW_ORDER_SERVICE) {
+            Thread.sleep(5_000);
+        }
+
+        return switch (orderId) {
+            case "456" -> "SHIPPED";
+            case "789" -> "PROCESSING";
+            default -> "NOT_FOUND";
+        };
+    }
+
+    @PreDestroy
+    public void shutdown() {
+        orderLookupExecutor.shutdownNow();
     }
 }

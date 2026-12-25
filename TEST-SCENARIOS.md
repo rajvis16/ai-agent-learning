@@ -159,3 +159,21 @@ Cleanup:
 - Result: PASS.
 
 Simulation flag restored to false after testing.
+
+## Spring AI: Order lookup timeout
+
+- Question: status of order 456
+- Timeout setup: service failure flag false; slow-service flag true.
+- Expected: Return ORDER_LOOKUP_TIMEOUT; explain that status is unknown.
+- Actual: "The lookup for order 456 timed out, so its status is unknown."
+- Result: PASS after prompt refinement.
+- Earlier runs added an unsupported claim that no further action was possible.
+
+### Healthy-service regression
+
+- Setup: Both simulation flags false; fresh application.
+- Expected: Return and report SHIPPED.
+- Actual: Tool returned SHIPPED; model reported SHIPPED.
+- Result: PASS.
+
+Both simulation flags restored to false.

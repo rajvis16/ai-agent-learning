@@ -62,6 +62,10 @@ public class SpringAiConsoleClient implements CommandLineRunner {
                 ORDER_LOOKUP_TIMEOUT means the lookup did not complete within the time limit.
                 The order status is unknown; it does not mean the order was not found.
                 Do not invent a status or promise that a retry will succeed.
+                Do not infer that further actions are impossible or unavailable.
+                For an order-status question after this timeout, say:
+                "The lookup for order <orderId> timed out, so its status is unknown."
+                Replace <orderId> with the requested order ID.
                 """)
                 .defaultTools(orderTools)
                 // Supply tool-calling options required by the tool-loop advisor.
