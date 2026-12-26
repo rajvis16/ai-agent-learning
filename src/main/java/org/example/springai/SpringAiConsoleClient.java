@@ -1,9 +1,15 @@
 package org.example.springai;
 
+import org.example.springai.advisors.BoundedToolCallAdvisor;
+import org.example.springai.advisors.RecoveryAwareMemoryAdvisor;
+import org.example.springai.checkpoint.CheckpointMessageSerializer;
+import org.example.springai.checkpoint.InvestigationCheckpoint;
+import org.example.springai.checkpoint.InvestigationCheckpointRepository;
+import org.example.springai.exception.AgentCallLimitException;
+import org.example.springai.exception.CheckpointPauseException;
 import org.springframework.ai.chat.memory.ChatMemory;
 import org.springframework.ai.chat.memory.ChatMemoryRepository;
 import org.springframework.ai.chat.memory.MessageWindowChatMemory;
-import org.springframework.ai.chat.client.advisor.MessageChatMemoryAdvisor;
 
 import org.springframework.ai.chat.client.ChatClient;
 import org.springframework.boot.CommandLineRunner;
@@ -16,11 +22,17 @@ import java.util.Scanner;
 public class SpringAiConsoleClient implements CommandLineRunner {
 
     private final ChatClient chatClient;
+    private final InvestigationCheckpointRepository checkpointRepository;
 
-    public SpringAiConsoleClient(ChatClient.Builder builder,
-                                 OrderTools orderTools,
-                                 OrderToolExceptionProcessor exceptionProcessor,
-                                 ChatMemoryRepository chatMemoryRepository) {
+    public SpringAiConsoleClient(
+            ChatClient.Builder builder,
+            OrderTools orderTools,
+            OrderToolExceptionProcessor exceptionProcessor,
+            ChatMemoryRepository chatMemoryRepository,
+            InvestigationCheckpointRepository checkpointRepository,
+            CheckpointMessageSerializer checkpointSerializer) {
+
+        this.checkpointRepository = checkpointRepository;
 
         ChatMemory chatMemory = MessageWindowChatMemory.builder()
                 .chatMemoryRepository(chatMemoryRepository)
@@ -75,17 +87,15 @@ public class SpringAiConsoleClient implements CommandLineRunner {
                 // Model and temperature remain configured in the resources/application.yml.
                 .defaultOptions(OllamaChatOptions.builder().build())
                 .defaultAdvisors(
-                        MessageChatMemoryAdvisor.builder(chatMemory)
-                                // Lower order values enter first. Our tool-loop advisor has order 0,
-                                // so -100 makes this advisor load conversation history before that loop
-                                // and record the final answer after it returns.
-                                // -1 would work too. Using 1 would put memory processing inside
-                                // each loop iteration instead of around the whole investigation.
-                                // Omitting order() also works here: in Spring AI 1.1.2,
-                                // this memory advisor's default order is lower than 0.
-                                .order(-100)
-                                .build(),
-                        new BoundedToolCallAdvisor(5, exceptionProcessor)
+                        // Normal runs load history; recovery uses checkpoint messages.
+                        // Final answers are recorded in conversation memory in both cases.
+                        new RecoveryAwareMemoryAdvisor(chatMemory),
+                        new BoundedToolCallAdvisor(
+                                5,
+                                exceptionProcessor,
+                                checkpointRepository,
+                                checkpointSerializer
+                        )
                 )
                 .build();
     }
@@ -97,6 +107,33 @@ public class SpringAiConsoleClient implements CommandLineRunner {
         // Fixed ID for our single-user console persistence test.
         // Reusing it retrieves the same conversation after restarting.
         String conversationId = "console-learning";
+
+        var unfinished = checkpointRepository.findInProgress(conversationId);
+
+        if (unfinished.isPresent()) {
+            InvestigationCheckpoint checkpoint = unfinished.get();
+
+            try {
+                // No new user question: continue the saved investigation.
+                String answer = chatClient.prompt()
+                        .advisors(advisor -> advisor
+                                .param(
+                                        ChatMemory.CONVERSATION_ID,
+                                        conversationId
+                                )
+                                .param(
+                                        BoundedToolCallAdvisor.RESUME_CHECKPOINT,
+                                        checkpoint
+                                ))
+                        .call()
+                        .content();
+
+                System.out.println("Model answer: " + answer);
+
+            } catch (AgentCallLimitException e) {
+                System.out.println(e.getMessage());
+            }
+        }
 
         while (true) {
             System.out.print("Enter your question (or /bye to exit): ");
@@ -128,8 +165,13 @@ public class SpringAiConsoleClient implements CommandLineRunner {
 
                 System.out.println("Model answer: " + answer);
 
-            } catch (BoundedToolCallAdvisor.AgentCallLimitException e) {
+            } catch (AgentCallLimitException e) {
                 System.out.println(e.getMessage());
+            } catch (CheckpointPauseException e) {
+                System.out.println(e.getMessage());
+
+                // Exit run(), leaving the checkpoint IN_PROGRESS.
+                return;
             }
         }
     }

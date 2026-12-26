@@ -188,3 +188,66 @@ Both simulation flags restored to false.
 - Actual: "We were discussing order 456." No tool call was needed.
 - Result: PASS.
 - Scope: Conversation recall after restart; not interrupted-workflow recovery.
+
+## Spring AI: Checkpoint recovery across application restarts
+
+### Setup
+
+- Use conversation ID: checkpoint-recovery-test.
+- Keep service-failure and slow-service simulation flags false.
+- Enable SIMULATE_PAUSE_AFTER_FIRST_TOOL_BATCH.
+
+### First run: Save and pause
+
+Question:
+"Find the orders for customer 123, then give me their carrier and tracking number."
+
+Expected:
+- getOrders("123") returns ["456"].
+- Save an IN_PROGRESS checkpoint with one model call used.
+- Exit after saving, before the shipping lookup.
+
+Actual:
+- getOrders returned ["456"].
+- Saved four messages with one model call used.
+- Printed the test-pause message and exited.
+- Shipping lookup did not execute.
+
+Result: PASS.
+
+### Second run: Resume and complete
+
+Setup:
+- Disable SIMULATE_PAUSE_AFTER_FIRST_TOOL_BATCH.
+- Keep the same conversation ID and database.
+- Restart without entering another question.
+
+Expected:
+- Automatically load the unfinished checkpoint.
+- Preserve the investigation ID and model-call count.
+- Continue at agent step 2.
+- Use the saved getOrders result without repeating that lookup.
+- Retrieve shipping details and produce a final answer.
+- Mark the investigation COMPLETED.
+
+Actual:
+- Resumed the same investigation after one saved model call.
+- Continued at step 2 and called getShippingDetails("456").
+- getOrders was not repeated.
+- Reported DemoCarrier and DEMO-456-TRACK.
+- Saved COMPLETED with three total model calls and seven messages.
+
+Result: PASS.
+
+### Scope and limitations
+
+- Verified recovery from a controlled exit at a saved tool-batch boundary.
+- Did not test an abrupt crash during tool execution or database writes.
+- Does not guarantee exactly-once tool execution.
+- Unsaved work after the latest checkpoint may be repeated.
+- Only read-only tools were used.
+
+### Cleanup
+
+- Restore SIMULATE_PAUSE_AFTER_FIRST_TOOL_BATCH to false.
+- Restore conversation ID to console-learning.
