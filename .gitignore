@@ -39,5 +39,8 @@ build/
 /conversation.json
 /conversation-*.tmp
 
+# Local H2 database: conversation memory and checkpoints
+/data/
+
 ### Mac OS ###
 .DS_Store
